@@ -9,7 +9,7 @@ import { bn } from "@/lib/catalog";
 import { useAuth } from "./auth-provider";
 
 function HeaderContent() {
-  const { count, wishlist, products } = useStore();
+  const { count, wishlist, products, openCart } = useStore();
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -34,7 +34,7 @@ function HeaderContent() {
         <div className="header-actions">
           <Link href="/account" className="header-action" aria-label="পাঠকের অ্যাকাউন্ট"><UserRound /><span>{user ? "আমার অ্যাকাউন্ট" : "লগইন / নিবন্ধন"}</span></Link>
           <Link href="/wishlist" className="header-action wishlist-action" aria-label={`ইচ্ছের তালিকা, ${bn(wishlist.length)}টি বই`}><span className="header-icon"><Heart />{wishlist.length > 0 && <i>{bn(wishlist.length)}</i>}</span><span>ইচ্ছের তালিকা</span></Link>
-          <Link href="/cart" className="header-action" aria-label={`কার্ট, ${bn(count)}টি বই`}><span className="header-icon"><ShoppingCart /><i>{bn(count)}</i></span><span>কার্ট</span></Link>
+          <Link href="/cart" onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); openCart(); } }} className="header-action" aria-label={`কার্ট, ${bn(count)}টি বই`}><span className="header-icon"><ShoppingCart /><i>{bn(count)}</i></span><span>কার্ট</span></Link>
         </div>
       </div>
       <nav className={`main-nav ${menu ? "menu-open" : ""}`} aria-label="প্রধান মেনু"><div className="container nav-inner">
@@ -43,7 +43,7 @@ function HeaderContent() {
         <Link href="/books?category=seerah">সীরাত <ChevronDown size={13} /></Link>
         <Link href="/books?category=children">শিশুদের বই <ChevronDown size={13} /></Link>
         <span className="nav-divider" />
-        <Link href="/books?sort=newest">নতুন বই</Link><Link href="/collections">নির্বাচিত সংগ্রহ</Link><Link href="/books">সব বই</Link><Link href="/account">পাঠকের অ্যাকাউন্ট</Link><Link href="/orders" className="nav-track">অর্ডার ট্র্যাক করুন <ArrowUpRight size={14} /></Link>
+        <Link href="/books?sort=newest">নতুন বই</Link><Link href="/collections">নির্বাচিত সংগ্রহ</Link><Link href="/books">সব বই</Link><Link href="/blog">ব্লগ</Link><Link href="/account">পাঠকের অ্যাকাউন্ট</Link><Link href="/orders" className="nav-track">অর্ডার ট্র্যাক করুন <ArrowUpRight size={14} /></Link>
       </div></nav>
     </header>
   </>;

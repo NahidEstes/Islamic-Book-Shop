@@ -1,3 +1,4 @@
+import { defaultHomeSettings } from "./home-settings";
 import { seedProducts, deliveryFee } from "./catalog";
 import { initialCollections } from "../server/state";
 import { salePrice } from "./availability";
@@ -11,6 +12,7 @@ export function demoResponse(request: Request, path: string[]) {
   if (route === "health") return json({ ok: true, demo: true, database: "none", storage: "read-only-demo" });
   if (route === "config") return json({ demo: true, readOnly: true, browserCatalog: true, emailAvailable: false, paymentMethods: [], delivery: { dhaka: deliveryFee("dhaka"), outside: deliveryFee("outside") } });
   if (route === "auth/me") return json({ user: null });
+  if (route === "home") return json({ settings: defaultHomeSettings(), bestsellers: [], reviews: [], giftCollections: initialCollections.filter((collection) => collection.published && collection.productIds.length >= 2).map(({ id, slug, title, description, productIds }) => ({ id, slug, title, description, productIds })), articles: [], blogAvailable: false });
   if (route === "products") {
     const query = (url.searchParams.get("q") || "").trim().toLowerCase(), category = url.searchParams.get("category") || "all";
     const visible = products.filter((p) => (category === "all" || p.category === category) && (!query || `${p.title} ${p.author} ${p.publisher}`.toLowerCase().includes(query)));

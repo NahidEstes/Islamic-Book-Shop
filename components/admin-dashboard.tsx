@@ -2,10 +2,10 @@
 import { useAdminPreferences, AdminPreferencesProvider, AdminPreferencesControls } from "./admin-preferences";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BarChart3, BookOpen, CheckCircle2, ClipboardList, History, Layers3, LockKeyhole, LogOut, Mail, Menu, Package, RotateCcw, Star, Users, Wallet } from "lucide-react";
-import { adminHref, adminSectionForPath, adminSections } from "@/lib/admin-routes";
+import { adminHref, adminReturnTo, adminSectionForPath, adminSections } from "@/lib/admin-routes";
 import { api } from "@/lib/api";
 import { roleLabels, type Asset, type Permission, type Role } from "@/lib/commerce-types";
 import { AdminContext } from "./admin-context";
@@ -15,7 +15,7 @@ import { DemoCatalogControls } from "./demo-catalog-controls";
 
 const icons = {
   reports: BarChart3, catalog: BookOpen, inventory: Package, orders: ClipboardList, collections: Layers3,
-  reviews: Star, returns: RotateCcw, finance: Wallet, staff: Users, audit: History, notifications: Mail, promotions: Star,
+  reviews: Star, returns: RotateCcw, finance: Wallet, staff: Users, audit: History, notifications: Mail, promotions: Star, blog: BookOpen, storefront: Layers3,
 };
 type Access = { role: Role; permissions: Permission[] };
 type VerifiedAccess = { identity: string; pathname: string; access: Access };
@@ -24,6 +24,13 @@ const authorization = (key: string): Record<string, string> => key ? { Authoriza
 function AdminBrand() {
   const { t } = useAdminPreferences();
   return <div className="signature-brand"><BookOpen size={38} aria-hidden="true" /><strong>{t("নূর বুকশপ")}</strong><span>{t("স্টোর পরিচালনা")}</span></div>;
+}
+
+function StaffSignInLink({ pathname }: { pathname: string }) {
+  const { t } = useAdminPreferences();
+  const params = useSearchParams();
+  const next = adminReturnTo(`${pathname}${params.size ? `?${params}` : ""}`) || pathname;
+  return <Link href={{ pathname: "/account", query: { next } }} className="text-link">{t("কর্মীর অ্যাকাউন্টে লগইন করুন →")}</Link>;
 }
 
 export function AdminDashboard({ children }: { children: ReactNode }) {
@@ -170,7 +177,7 @@ function AdminDashboardContent({ children }: { children: ReactNode }) {
           <label>{t("প্রাথমিক মালিকের কী")}<input ref={ownerInput} type="password" autoComplete="off" disabled={!ready || authLoading} required placeholder={t("শুধু প্রাথমিক মালিকের জন্য")} /></label>
           {error && <p className="form-error" role="alert">{t(error)}</p>}
           <button className="button full-width" disabled={!ready || authLoading || busy}>{busy ? t("যাচাই হচ্ছে...") : t("প্রবেশ করুন")}</button>
-          <Link href={{ pathname: "/account", query: { next: pathname } }} className="text-link">{t("কর্মীর অ্যাকাউন্টে লগইন করুন →")}</Link>
+          <Suspense fallback={null}><StaffSignInLink pathname={pathname} /></Suspense>
         </form>
       </div>
     </div>

@@ -11,7 +11,14 @@ import { rolePermissions, roles, type PublicUser, type Permission } from "../lib
 import { StoreError, type Store, id, buildOrder } from "./store";
 import { AuthService, publicUser, verifyPassword, hashPassword } from "./auth";
 import { audit, CommerceService, findUser, ownOrder } from "./commerce";
-import { flushOutbox, smtpMailer, type Mailer } from "./mail";
+import { flushOutbox, smtpMailer, smtpEnvelopeMailer, type EnvelopeMailer, type Mailer } from "./mail";
+import { BlogStore } from "./blog-store";
+import { BlogService } from "./blog";
+import { blogRouter } from "./blog-router";
+import { homeHighlights } from "./home";
+import { HomeSettingsStore, homeSettingsRouter } from "./home-settings";
+import { defaultHomeSettings } from "../lib/home-settings";
+import { blogListSchema } from "../lib/blog-validation";
 import { mediaRouter } from "./media";
 import { salePrice } from "../lib/availability";
 import { StaffService } from "./staff";
@@ -22,7 +29,7 @@ import { applyCoupon, CouponService, couponSchema } from "./coupons";
 import { ReportService, expenseSchema, openingCostSchema } from "./reports";
 import { CatalogCsvService } from "./catalog-csv";
 
-export type AppOptions = { appUrl?: string; uploadDir?: string; production?: boolean; mailer?: Mailer };
+export type AppOptions = { appUrl?: string; uploadDir?: string; production?: boolean; mailer?: Mailer; blogFile?: string; blogMailer?: EnvelopeMailer; homeFile?: string };
 const sessionCookie = "noor_session";
 function readCookie(req: Request) { return req.headers.cookie?.split(";").map((s) => s.trim()).find((s) => s.startsWith(`${sessionCookie}=`))?.slice(sessionCookie.length + 1); }
 export function createApp(store: Store, adminKey = "", options: AppOptions = {}) {
@@ -34,6 +41,7 @@ export function createApp(store: Store, adminKey = "", options: AppOptions = {})
   app.locals.commerce = commerce; app.locals.flushOutbox = () => flushOutbox(store, mailer);
   app.disable("x-powered-by"); app.set("trust proxy", "loopback"); app.use(helmet());
   app.use("/api/admin/catalog/import", express.json({ limit: "1mb" }));
+  app.use("/api/admin/blog", express.json({ limit: "512kb" }));
   app.use(express.json({ limit: "64kb" }));
   app.use((req, res, next) => {
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && ((req.get("origin") && req.get("origin") !== new URL(appUrl).origin) || req.get("sec-fetch-site") === "cross-site")) { res.status(403).json({ error: "এই উৎস থেকে অনুরোধ অনুমোদিত নয়" }); return; } next();
@@ -58,8 +66,18 @@ export function createApp(store: Store, adminKey = "", options: AppOptions = {})
   };
   const allow = (permission: Permission): RequestHandler => (_req, res, next) => { if (!(res.locals.permissions as Permission[] | undefined)?.includes(permission)) { res.status(403).json({ error: "এই কাজের অনুমতি আপনার ভূমিকায় নেই" }); return; } next(); };
   app.use("/api/admin", adminLimit, admin);
+  const blogFile = options.blogFile || process.env.BLOG_DATA_FILE || path.resolve(path.dirname(options.uploadDir || process.env.UPLOAD_DIR || path.resolve("work/uploads")), "blog/data.json");
+  const blog = new BlogService(new BlogStore(blogFile), store, options.blogMailer || smtpEnvelopeMailer(), appUrl);
+  app.locals.blog = blog;
+  app.use("/api", blogRouter(blog, allow("blog"), requireUser, limit(15), path.join(path.dirname(blogFile), "images")));
+  const homeSettings = new HomeSettingsStore(options.homeFile || path.resolve(path.dirname(options.uploadDir || process.env.UPLOAD_DIR || path.resolve("work/uploads")), "home/settings.json"));
+  app.use("/api", homeSettingsRouter(homeSettings, store, allow("storefront")));
   app.get("/api/health", (_req, res) => res.json({ ok: true, demo: store.demo, database: store.constructor.name === "MongoStore" ? "mongodb" : "local-demo" }));
   app.get("/api/config", (_req, res) => res.json({ demo: store.demo, emailAvailable: mailer.available, paymentMethods: ["cod"], delivery: { dhaka: 60, outside: 120 } }));
+  app.get("/api/home", async (_req, res) => {
+    const [snapshot, articles, settings] = await Promise.all([store.snapshot(), blog.listing(blogListSchema.parse({})).then((data) => data.posts.slice(0, 3)).catch(() => null), homeSettings.snapshot().then((state) => state.settings).catch(() => defaultHomeSettings())]);
+    res.set("Cache-Control", "no-store").json({ ...homeHighlights(snapshot), articles: articles || [], blogAvailable: articles !== null, settings });
+  });
   app.get("/api/products", async (req, res) => {
     let products = await commerce.catalog(); const q = typeof req.query.q === "string" ? req.query.q.toLowerCase().trim() : ""; const category = typeof req.query.category === "string" ? req.query.category : "all";
     if (q) products = products.filter((p) => `${p.title} ${p.author} ${p.publisher} ${p.translator || ""} ${p.isbn || ""} ${(p.tags || []).join(" ")}`.toLowerCase().includes(q));
@@ -178,7 +196,7 @@ export function createApp(store: Store, adminKey = "", options: AppOptions = {})
     res.set("Cache-Control", "private, no-store").json(await staff.customers(q));
   });
   app.post("/api/admin/staff/invitations", allow("staff"), async (req, res) => {
-    const input = registerSchema.omit({ password: true }).extend({ role: z.enum(["owner", "manager", "catalog", "orders"]) }).parse(req.body);
+    const input = registerSchema.omit({ password: true }).extend({ role: z.enum(["owner", "manager", "catalog", "orders", "blog-writer", "blog-editor"]) }).parse(req.body);
     res.status(201).json(await staff.invite(input, res.locals.actor));
   });
   app.post("/api/admin/staff/invitations/:id/resend", allow("staff"), async (req, res) => {
@@ -190,7 +208,7 @@ export function createApp(store: Store, adminKey = "", options: AppOptions = {})
   app.post("/api/admin/staff/:id/revoke-sessions", allow("staff"), async (req, res) => {
     res.json(await staff.revokeSessions(String(req.params.id), res.locals.actor));
   });
-  app.post("/api/admin/staff", allow("staff"), async (req, res) => { const i = registerSchema.extend({ role: z.enum(["owner", "manager", "catalog", "orders"]) }).parse(req.body); res.status(201).json({ user: await commerce.staff(i, res.locals.actor) }); });
+  app.post("/api/admin/staff", allow("staff"), async (req, res) => { const i = registerSchema.extend({ role: z.enum(["owner", "manager", "catalog", "orders", "blog-writer", "blog-editor"]) }).parse(req.body); res.status(201).json({ user: await commerce.staff(i, res.locals.actor) }); });
   app.patch("/api/admin/staff/:id", allow("staff"), async (req, res) => {
     const input = z.object({ role: z.enum(roles), disabled: z.boolean(), expected: z.object({ role: z.enum(roles), disabled: z.boolean() }).optional() }).parse(req.body);
     res.json({ user: await commerce.updateStaff(String(req.params.id), input.role, input.disabled, res.locals.actor, input.expected) });

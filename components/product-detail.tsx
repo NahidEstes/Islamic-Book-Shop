@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, ChevronRight, Heart, Minus, Plus, ShoppingCart, Truck, BookOpen, ShieldCheck } from "lucide-react";
 import { useStore } from "./store-provider";
@@ -11,12 +11,13 @@ import { availableQuantity, isPreorder, salePrice, dateLabel } from "@/lib/avail
 import { BookPreview } from "./book-preview";
 import { ProductReviews, StockAlert } from "./product-community";
 export function ProductDetail({ slug }: { slug: string }) {
-  const { products, loading, error, refresh, addToCart, wishlist, toggleWishlist } = useStore();
+  const { products, loading, error, refresh, addToCart, wishlist, toggleWishlist, trackViewed } = useStore();
   const [quantity, setQuantity] = useState(1);
   const [tab, setTab] = useState("description");
   const [gallery, setGallery] = useState<string | undefined>();
   const router = useRouter();
   const p = products.find((p) => p.slug === slug);
+  useEffect(() => { if (p?.id) trackViewed(p.id); }, [p?.id, trackViewed]);
   if (loading) return <div className="container page-content loading-line">বইয়ের তথ্য লোড হচ্ছে...</div>;
   if (error) return <div className="container empty-state"><p>{error}</p><button className="button" onClick={() => void refresh()}>আবার চেষ্টা করুন</button></div>;
   if (!p) return <div className="container empty-state"><BookOpen size={38} /><h1>বইটি পাওয়া যায়নি</h1><Link href="/books" className="button">সব বই দেখুন</Link></div>;

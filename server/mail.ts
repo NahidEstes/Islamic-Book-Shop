@@ -2,7 +2,9 @@ import nodemailer from "nodemailer";
 import type { OutboxMessage } from "../lib/commerce-types";
 import type { Store } from "./store";
 export interface Mailer { available: boolean; send(message: OutboxMessage): Promise<void> }
-export function smtpMailer(): Mailer {
+export type MailEnvelope = Pick<OutboxMessage, "id" | "to" | "subject" | "text">;
+export interface EnvelopeMailer { available: boolean; send(message: MailEnvelope): Promise<void> }
+export function smtpEnvelopeMailer(): EnvelopeMailer {
   const available = !!(process.env.SMTP_HOST && process.env.SMTP_FROM);
   const transporter = available ? nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === "true", requireTLS: process.env.SMTP_SECURE !== "true", auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } : undefined, connectionTimeout: 10000, socketTimeout: 20000 }) : null;
   return { available, async send(message) {
@@ -11,6 +13,7 @@ export function smtpMailer(): Mailer {
     if (!result.accepted?.length || result.rejected?.length) throw new Error("Email provider did not accept the message");
   } };
 }
+export function smtpMailer(): Mailer { return smtpEnvelopeMailer(); }
 export async function flushOutbox(store: Store, mailer: Mailer) {
   if (!mailer.available) return { sent: 0, available: false };
   let sent = 0;

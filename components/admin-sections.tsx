@@ -14,7 +14,7 @@ const pages = {
   finance: AdminFinance, staff: AdminStaff, audit: AdminAudit, "email-queue": AdminOutbox,
 };
 
-export function AdminSectionPage({ section }: { section: Exclude<AdminSection, { slug: "books" | "inventory" | "reports" | "coupons" }> }) {
+export function AdminSectionPage({ section }: { section: Exclude<AdminSection, { slug: "books" | "inventory" | "reports" | "coupons" | "blog" | "homepage" }> }) {
   const { t } = useAdminPreferences();
   const { permissions } = useAdmin();
   if (section.slug === "dashboard") return <AdminReports canAddBook={permissions.includes("catalog")} canOpenOrders={permissions.includes("orders")} />;

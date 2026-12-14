@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BookOpen, History, PackagePlus, Plus, Search, X } from "lucide-react";
+import { BookOpen, ExternalLink, FileCheck2, History, PackagePlus, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { availableQuantity, isLowStock, isOutOfStock, isPreorder, salePrice } from "@/lib/availability";
-import { editBookHref, newBookHref, newPurchaseHref, stockTabs, stockTabHref, type StockTab } from "@/lib/admin-routes";
+import { editBookHref, newBookHref, newPurchaseHref } from "@/lib/admin-routes";
+import { bookFiltersHref, bookPreviewStatus, defaultBookFilters, filterAdminBooks, readBookFilters, type BookFilters } from "@/lib/admin-book-filters";
 import { categories } from "@/lib/catalog";
 import type { StockHistoryEntry } from "@/lib/commerce-types";
 import type { Product } from "@/lib/types";
@@ -15,7 +16,9 @@ import { BookCover } from "./book-cover";
 import { useStore } from "./store-provider";
 import styles from "./admin-books.module.css";
 
-const tabLabels: Record<StockTab, string> = { all: "সব বই", "low-stock": "কম স্টক", "out-of-stock": "স্টক শেষ" };
+const stockLabels = { all: "সব স্টক", available: "স্টকে আছে", preorder: "প্রি-অর্ডার", "low-stock": "কম স্টক", "out-of-stock": "স্টক শেষ" };
+const previewLabels = { all: "সব প্রিভিউ", published: "প্রিভিউ প্রকাশিত", "permission-pending": "অনুমতি বাকি", missing: "প্রিভিউ নেই" };
+const sortLabels = { default: "ডিফল্ট ক্রম", title: "বইয়ের নাম", "stock-asc": "স্টক কম থেকে বেশি", "price-asc": "দাম কম থেকে বেশি", "price-desc": "দাম বেশি থেকে কম" };
 
 function StockManager({ product, onSaved, onClose }: { product: Product; onSaved: (product: Product) => void; onClose: () => void }) {
   const { t, bn, dateTime } = useAdminPreferences();
@@ -29,8 +32,9 @@ function StockManager({ product, onSaved, onClose }: { product: Product; onSaved
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
-    dialog.current?.showModal();
-    return () => dialog.current?.close();
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
   }, []);
 
   async function addStock(event: FormEvent<HTMLFormElement>) {
@@ -91,96 +95,109 @@ function StockManager({ product, onSaved, onClose }: { product: Product; onSaved
   </dialog>;
 }
 
-export function AdminCatalog() {
+function CatalogRow({ book, openStock }: { book: Product; openStock: () => void }) {
   const { t, bn, money } = useAdminPreferences();
+  const preview = bookPreviewStatus(book);
+  const level = isPreorder(book) ? "preorder" : isOutOfStock(book) ? "out-of-stock" : isLowStock(book) ? "low-stock" : "available";
+  return <tr role="row">
+    <th role="rowheader" scope="row" className={styles.bookCell}><div className={styles.bookInfo}>
+      <div className={styles.cover} aria-hidden="true"><BookCover product={book} small /></div>
+      <div><Link href={editBookHref(book.id)} prefetch={false}>{book.title}</Link><small>{book.author}</small>
+        {book.isbn && <small>ISBN · {book.isbn}</small>}{book.sample !== false && <small>{t("নমুনা")}</small>}</div>
+    </div></th>
+    <td role="cell" className={styles.publisher}>{book.publisher}</td>
+    <td role="cell" className={styles.price}><span className={styles.mobileLabel}>{t("বিক্রয়মূল্য")} · </span>{money(salePrice(book))}</td>
+    <td role="cell" className={styles.quantity}>
+      <span className={styles.stockBadge} data-level={level}>{t(stockLabels[level])} · {bn(availableQuantity(book))} {t("কপি")}</span>
+      <small>{isPreorder(book) ? `${t("সাধারণ স্টক")} · ${bn(book.stock)}` : `${t("সতর্কসীমা")} · ${bn(book.lowStockThreshold ?? 5)}`}</small>
+    </td>
+    <td role="cell" className={styles.preview}><span className={styles.previewBadge} data-status={preview}><FileCheck2 size={14} aria-hidden="true" />{t(previewLabels[preview])}</span></td>
+    <td role="cell" className={styles.rowActions}>
+      <Link href={editBookHref(book.id)} className="button button-outline" prefetch={false}>{t("সম্পাদনা")}</Link>
+      <details className={styles.actionMenu} name="book-actions"><summary>{t("আরও কাজ")}</summary><div className={styles.actionOptions}>
+        <button type="button" aria-haspopup="dialog" onClick={openStock}><PackagePlus size={15} aria-hidden="true" />{t("স্টক ও ইতিহাস")}</button>
+        <Link href={`/books/${encodeURIComponent(book.slug)}`} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />{t("দোকানে বই দেখুন")}<span className="sr-only">{t("নতুন ট্যাবে খুলবে")}</span></Link>
+      </div></details>
+    </td>
+  </tr>;
+}
+
+export function AdminCatalog() {
+  const { t, bn, language } = useAdminPreferences();
   const { demoCatalog } = useStore();
   const params = useSearchParams();
-  const requested = params.get("tab");
-  const tab: StockTab = stockTabs.find((value) => value === requested) ?? "all";
+  const filters = readBookFilters(new URLSearchParams(params.toString()));
   const { data, error, setData } = useAdminResource<{ products: Product[] }>("/catalog");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [publisher, setPublisher] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const selected = data?.products.find((book) => book.id === selectedId);
-  const counts = {
-    all: data?.products.length ?? 0,
-    "low-stock": data?.products.filter(isLowStock).length ?? 0,
-    "out-of-stock": data?.products.filter(isOutOfStock).length ?? 0,
-  };
-  const publishers = [...new Set(data?.products.map((book) => book.publisher) ?? [])].sort((a, b) => a.localeCompare(b));
-  const needle = query.trim().toLowerCase();
-  const books = (data?.products ?? []).filter((book) => {
-    const inTab = tab === "all" || (tab === "low-stock" ? isLowStock(book) : isOutOfStock(book));
-    return inTab && (!needle || `${book.title} ${book.author} ${book.publisher} ${book.isbn || ""}`.toLowerCase().includes(needle))
-      && (category === "all" || book.category === category) && (!publisher || book.publisher === publisher);
-  });
-  if (tab !== "all") books.sort((a, b) => a.stock - b.stock || a.title.localeCompare(b.title));
+  const books = filterAdminBooks(data?.products ?? [], filters, language);
+  const publishers = [...new Set(data?.products.map((book) => book.publisher) ?? [])].sort((a, b) => a.localeCompare(b, language));
+  const stock = filters.tab !== "all" ? filters.tab : filters.stock;
+  const filtered = Object.entries(filters).some(([key, value]) => value !== defaultBookFilters[key as keyof BookFilters]);
+
+  function update(values: Partial<BookFilters>, replace = false) {
+    const current = readBookFilters(new URLSearchParams(window.location.search));
+    const href = bookFiltersHref({ ...current, ...values });
+    if (href === window.location.pathname + window.location.search) return;
+    if (replace) window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
+  }
+
+  const summaries = data ? [
+    { label: "মোট বই", count: data.products.length, active: filters.tab === "all" && filters.stock === "all" && filters.preview === "all", values: { tab: "all", stock: "all", preview: "all" } },
+    { label: "কম স্টক", count: data.products.filter(isLowStock).length, active: stock === "low-stock" && filters.preview === "all", values: { tab: "low-stock", stock: "all", preview: "all" } },
+    { label: "স্টক শেষ", count: data.products.filter(isOutOfStock).length, active: stock === "out-of-stock" && filters.preview === "all", values: { tab: "out-of-stock", stock: "all", preview: "all" } },
+    { label: "প্রিভিউ নেই", count: data.products.filter((book) => bookPreviewStatus(book) === "missing").length, active: filters.preview === "missing" && stock === "all", values: { tab: "all", stock: "all", preview: "missing" } },
+  ] as const : [];
 
   return <div className={styles.workspace}>
-    <header className="signature-heading">
-      <h1>{t("বই ও প্রিভিউ")}</h1>
+    <header className="signature-heading"><h1>{t("বই ও প্রিভিউ")}</h1><div className={styles.headerActions}>
       {!demoCatalog && <Link className="button button-outline" href="/admin/books/import">{t("CSV import / export")}</Link>}
       <Link className="button" href={newBookHref}><Plus size={18} aria-hidden="true" />{t("বই যোগ করুন")}</Link>
-    </header>
+    </div></header>
+    <p className={styles.intro}>{t("বই খুঁজুন, স্টক ও প্রিভিউ যাচাই করুন এবং দ্রুত সম্পাদনা করুন।")}</p>
     <AdminResourceState error={error} loading={!data} />
     {data && <>
-      <nav className={styles.tabs} aria-label={t("স্টক অনুযায়ী বই")}>
-        {stockTabs.map((value) => <Link key={value} href={stockTabHref(value)} aria-current={tab === value ? "page" : undefined}
-          onClick={(event) => {
-            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            if (tab !== value) window.history.pushState(null, "", stockTabHref(value));
-          }}>{t(tabLabels[value])}<span>{bn(counts[value])}</span></Link>)}
-      </nav>
-      <div className={styles.filters}>
-        <label className={styles.search}><span className="sr-only">{t("বই খুঁজুন")}</span><Search size={18} aria-hidden="true" />
-          <input ref={search} type="search" value={query} placeholder={t("নাম, লেখক বা ISBN দিয়ে খুঁজুন")} onChange={(event) => setQuery(event.target.value)} /></label>
-        <label>{t("বিভাগ")}<select value={category} onChange={(event) => setCategory(event.target.value)}>
-          {categories.map((item) => <option key={item.id} value={item.id}>{t(item.label)}</option>)}</select></label>
-        <label>{t("প্রকাশনী")}<select value={publisher} onChange={(event) => setPublisher(event.target.value)}>
-          <option value="">{t("সব প্রকাশনী")}</option>{publishers.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+      <div className={styles.summaries} role="group" aria-label={t("বইয়ের সারাংশ")}>
+        {summaries.map(({ label, count, active, values }) => <button type="button" key={label} aria-pressed={active} onClick={() => update({ ...defaultBookFilters, ...values })}>
+          <span>{t(label)}</span><strong>{bn(count)}</strong><small>{t("তালিকা দেখুন")} →</small>
+        </button>)}
       </div>
-      <div className={styles.listMeta}>
-        <p role="status">{t("ফলাফল")} · {bn(books.length)}</p>
-        {tab === "low-stock" && <p>{t("সতর্কসীমার সমান বা কম। স্টক শূন্য বইও অন্তর্ভুক্ত।")}</p>}
+      <div className={`panel ${styles.filterPanel}`}>
+        <div className={styles.filters}>
+          <label className={styles.search}><span className="sr-only">{t("বই খুঁজুন")}</span><Search size={18} aria-hidden="true" />
+            <input ref={search} type="search" value={filters.q} maxLength={200} placeholder={t("নাম, লেখক বা ISBN দিয়ে খুঁজুন")} onChange={(event) => update({ q: event.target.value }, true)} /></label>
+          <label>{t("বিভাগ")}<select value={filters.category} onChange={(event) => update({ category: event.target.value })}>
+            {categories.map((item) => <option key={item.id} value={item.id}>{t(item.label)}</option>)}</select></label>
+          <label>{t("প্রকাশনী")}<select value={filters.publisher} onChange={(event) => update({ publisher: event.target.value })}>
+            <option value="">{t("সব প্রকাশনী")}</option>{publishers.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+          <label>{t("স্টকের অবস্থা")}<select value={stock} onChange={(event) => update({ tab: "all", stock: event.target.value as BookFilters["stock"] })}>
+            {Object.entries(stockLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
+          <label>{t("প্রিভিউয়ের অবস্থা")}<select value={filters.preview} onChange={(event) => update({ preview: event.target.value as BookFilters["preview"] })}>
+            {Object.entries(previewLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
+          <label>{t("সাজান")}<select value={filters.sort} onChange={(event) => update({ sort: event.target.value as BookFilters["sort"] })}>
+            {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
+        </div>
+        <div className={styles.listMeta}><p role="status" aria-live="polite">{t("ফলাফল")} · {bn(books.length)} / {bn(data.products.length)}</p>
+          {filtered && <button type="button" className="text-link" onClick={() => update(defaultBookFilters)}><X size={14} aria-hidden="true" />{t("ফিল্টার মুছুন")}</button>}
+        </div>
+        {stock === "low-stock" && <p className={styles.muted}>{t("সতর্কসীমার সমান বা কম। স্টক শূন্য বইও অন্তর্ভুক্ত।")}</p>}
       </div>
       {books.length ? <div className={`panel ${styles.tablePanel}`}>
         <table className={styles.table} role="table" aria-label={t("বইয়ের স্টক তালিকা")}>
-          <thead role="rowgroup"><tr role="row">
-            {[t("বই"), t("প্রকাশনী"), t("বিক্রয়মূল্য"), t("বর্তমান স্টক"), t("সতর্কসীমা"), t("পরিচালনা")].map((label) => <th key={label} role="columnheader" scope="col">{label}</th>)}
-          </tr></thead>
-          <tbody role="rowgroup">{books.map((book) => <tr key={book.id} role="row">
-            <th role="rowheader" scope="row" className={styles.bookCell}>
-              <div className={styles.bookInfo}>
-                <div className={styles.cover} aria-hidden="true"><BookCover product={book} small /></div>
-                <div><Link href={editBookHref(book.id)} prefetch={false}>{book.title}</Link><small>{book.author}</small>
-                  {book.sample !== false && <small>{t("নমুনা")}</small>}</div>
-              </div>
-            </th>
-            <td role="cell" className={styles.publisher}>{book.publisher}</td>
-            <td role="cell" className={styles.price}>{money(salePrice(book))}</td>
-            <td role="cell" className={styles.quantity}>
-              <span className={styles.stockBadge} data-level={isOutOfStock(book) ? "out" : isLowStock(book) ? "low" : "normal"}>{bn(book.stock)} {t("কপি")}</span>
-              {isPreorder(book) && <small>{t("প্রি-অর্ডার")} · {bn(availableQuantity(book))}</small>}
-            </td>
-            <td role="cell" className={styles.threshold}><span className={styles.mobileLabel}>{t("সতর্কসীমা")} · </span>{bn(book.lowStockThreshold ?? 5)}</td>
-            <td role="cell" className={styles.rowActions}>
-              <button type="button" className="button button-outline" aria-haspopup="dialog" onClick={() => setSelectedId(book.id)}><PackagePlus size={16} aria-hidden="true" />{t("স্টক ও ইতিহাস")}</button>
-              <Link href={editBookHref(book.id)} prefetch={false}>{t("সম্পাদনা")}</Link>
-            </td>
-          </tr>)}</tbody>
+          <thead role="rowgroup"><tr role="row">{["বই", "প্রকাশনী", "বিক্রয়মূল্য", "স্টকের অবস্থা", "প্রিভিউ", "পরিচালনা"].map((label) => <th key={label} role="columnheader" scope="col">{t(label)}</th>)}</tr></thead>
+          <tbody role="rowgroup">{books.map((book) => <CatalogRow key={book.id} book={book} openStock={() => setSelectedId(book.id)} />)}</tbody>
         </table>
-      </div> : <div className={`panel ${styles.emptyState}`}>
-        <BookOpen size={30} aria-hidden="true" /><p>{t("এই ট্যাব বা ফিল্টারে কোনো বই নেই।")}</p>
-        {(query || category !== "all" || publisher) && <button type="button" className="button button-outline" onClick={() => { setQuery(""); setCategory("all"); setPublisher(""); }}>{t("ফিল্টার মুছুন")}</button>}
+      </div> : <div className={`panel ${styles.emptyState}`}><BookOpen size={30} aria-hidden="true" /><p>{t("এই ট্যাব বা ফিল্টারে কোনো বই নেই।")}</p>
+        {filtered && <button type="button" className="button button-outline" onClick={() => update(defaultBookFilters)}>{t("ফিল্টার মুছুন")}</button>}
       </div>}
     </>}
     {selected && <StockManager key={selected.id} product={selected} onClose={() => {
       setSelectedId(null);
-      // Restocking can remove the opener from the active tab.
-      if (document.activeElement === document.body) search.current?.focus();
-    }} onSaved={(product) => setData((current) => current && { ...current, products: current.products.map((book) => book.id === product.id ? product : book) })} />}
+      // Let the dialog finish restoring focus before choosing a surviving target.
+      requestAnimationFrame(() => search.current?.focus());
+    }}
+      onSaved={(product) => setData((current) => current && { ...current, products: current.products.map((book) => book.id === product.id ? product : book) })} />}
   </div>;
 }

@@ -1,14 +1,14 @@
 import type { Customer, Order, Product } from "./types";
 
-export const roles = ["customer", "owner", "manager", "catalog", "orders"] as const;
+export const roles = ["customer", "owner", "manager", "catalog", "orders", "blog-writer", "blog-editor"] as const;
 export type Role = typeof roles[number];
-export type Permission = "catalog" | "inventory" | "collections" | "orders" | "reviews" | "returns" | "finance" | "reports" | "staff" | "audit" | "notifications" | "promotions";
+export type Permission = "catalog" | "inventory" | "collections" | "orders" | "reviews" | "returns" | "finance" | "reports" | "staff" | "audit" | "notifications" | "promotions" | "blog" | "storefront";
 export const rolePermissions: Record<Role, Permission[]> = {
-  customer: [], owner: ["catalog", "inventory", "collections", "orders", "reviews", "returns", "finance", "reports", "staff", "audit", "notifications", "promotions"],
-  manager: ["catalog", "inventory", "collections", "orders", "reviews", "returns", "finance", "reports", "audit", "notifications", "promotions"],
-  catalog: ["catalog", "collections"], orders: ["orders", "returns"],
+  customer: [], owner: ["catalog", "inventory", "collections", "orders", "reviews", "returns", "finance", "reports", "staff", "audit", "notifications", "promotions", "blog", "storefront"],
+  manager: ["catalog", "inventory", "collections", "orders", "reviews", "returns", "finance", "reports", "audit", "notifications", "promotions", "blog", "storefront"],
+  catalog: ["catalog", "collections"], orders: ["orders", "returns"], "blog-writer": ["blog"], "blog-editor": ["blog"],
 };
-export const roleLabels: Record<Role, string> = { customer: "পাঠক", owner: "মালিক", manager: "ম্যানেজার", catalog: "ক্যাটালগ সম্পাদক", orders: "অর্ডার অপারেটর" };
+export const roleLabels: Record<Role, string> = { customer: "পাঠক", owner: "মালিক", manager: "ম্যানেজার", catalog: "ক্যাটালগ সম্পাদক", orders: "অর্ডার অপারেটর", "blog-writer": "ব্লগ লেখক", "blog-editor": "ব্লগ সম্পাদক" };
 export type SavedAddress = Customer & { id: string; label: string };
 export type User = { id: string; name: string; email: string; emailVerified: boolean; passwordHash: string; role: Role; disabled: boolean; addresses: SavedAddress[]; createdAt: string; lastLoginAt?: string; authVersion?: number };
 export type PublicUser = Omit<User, "passwordHash" | "authVersion">;

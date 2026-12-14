@@ -9,7 +9,7 @@ import { useAdminPreferences } from "./admin-preferences";
 import { useAuth } from "./auth-provider";
 import styles from "./admin-staff.module.css";
 
-const staffRoles: StaffRole[] = ["catalog", "orders", "manager", "owner"];
+const staffRoles: StaffRole[] = ["catalog", "orders", "blog-writer", "blog-editor", "manager", "owner"];
 const invitationLabels = { pending: "অপেক্ষমাণ", accepted: "গৃহীত", expired: "মেয়াদোত্তীর্ণ" };
 const deliveryLabels = { pending: "কিউতে আছে", unavailable: "ইমেইল সেবা নেই", sending: "পাঠানো হচ্ছে", sent: "ইমেইল সেবা গ্রহণ করেছে", failed: "ইমেইল পাঠানো যায়নি" };
 

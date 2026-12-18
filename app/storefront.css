@@ -8,7 +8,37 @@
 .deployment-demo-notice .button,.demo-catalog-controls .button { min-height:40px; padding:8px 12px; color:#594515; border-color:#ab8c3b; background:transparent; font-size:12px; }
 .noor-admin .demo-catalog-controls .button { color:#594515; background:transparent; border-color:#ab8c3b; }
 .noor-admin .demo-catalog-controls :is(strong,p,button) { color:#594515; }
-.site-header { box-shadow:0 5px 20px #073c3212; }
+.store-header-shell { display: contents; }
+.site-header { box-shadow: 0 5px 20px #073c3212; }
+.site-header .header-main { min-height: var(--store-sticky-height); }
+.site-header .search-form { height: 40px; }
+.site-header .brand svg { width: 42px; height: 42px; }
+.site-header .brand strong { font-size: 25px; }
+.store-header-shell .main-nav { background: var(--green-dark); color: #fbf9ed; }
+.store-header-shell .nav-inner { min-height: 40px; }
+.header-placeholder { height: calc(var(--store-sticky-height) + 69px); }
+
+@media (max-width: 700px) {
+  .store-header-shell { display: block; position: sticky; top: 0; z-index: 40; }
+  .store-header-shell .site-header { position: static; }
+  .site-header .header-main {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding-block: 4px 8px;
+  }
+  .site-header .mobile-menu { min-height: 40px; }
+  .site-header .header-action { min-height: 40px; justify-content: center; }
+  .site-header .search-form { margin-top: 0; }
+  .site-header .brand svg { width: 31px; height: 34px; }
+  .site-header .brand strong { font-size: clamp(16px, 5.2vw, 21px); }
+  .store-header-shell .menu-open {
+    max-height: calc(100dvh - var(--store-sticky-height) - 76px - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+  .store-header-shell .menu-open .nav-track { display: flex !important; }
+  .header-placeholder { height: calc(var(--store-sticky-height) + 27px); }
+}
 .search-form { position:relative; border-radius:12px; }
 .search-form input { min-width:0; }
 .search-suggestions { position:absolute; top:calc(100% + 10px); left:0; right:0; z-index:80; background:#fffefa; color:#073c32; border:1px solid #ded8c8; border-radius:12px; box-shadow:0 15px 45px #062e2a30; overflow:hidden; text-align:start; }

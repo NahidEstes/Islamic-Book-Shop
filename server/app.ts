@@ -117,6 +117,11 @@ export function createApp(store: Store, adminKey = "", options: AppOptions = {})
   app.patch("/api/account", async (req, res) => { const { name } = z.object({ name: z.string().trim().min(2).max(100) }).parse(req.body); const user = await store.transaction((d) => { const u = findUser(d, currentUser(res).id); u.name = name; return publicUser(u); }); res.json({ user }); });
   app.put("/api/account/addresses", async (req, res) => { const input = addressSchema.parse(req.body); const address = await store.transaction((d) => { const u = findUser(d, currentUser(res).id); if (input.id && !u.addresses.some((a) => a.id === input.id)) throw new StoreError("ঠিকানা পাওয়া যায়নি", 404); const a = { ...input, id: input.id || id("address") }; const index = u.addresses.findIndex((v) => v.id === a.id); if (index >= 0) u.addresses[index] = a; else { if (u.addresses.length >= 10) throw new StoreError("সর্বোচ্চ ১০টি ঠিকানা রাখা যাবে"); u.addresses.push(a); } return a; }); res.json({ address }); });
   app.delete("/api/account/addresses/:id", async (req, res) => { await store.transaction((d) => { const u = findUser(d, currentUser(res).id); u.addresses = u.addresses.filter((a) => a.id !== req.params.id); }); res.json({ ok: true }); });
+  app.get("/api/account/orders/:id", async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const order = ownOrder(await store.snapshot(), req.params.id.trim().toUpperCase(), currentUser(res).id);
+    res.json({ order: publicOrder(order) });
+  });
   app.post("/api/account/orders/:id/reorder", async (req, res) => { const d = await store.snapshot(); const o = ownOrder(d, String(req.params.id), currentUser(res).id); res.json({ items: o.items.map((i) => ({ productId: i.productId, quantity: i.quantity })), products: await commerce.catalog() }); });
   app.put("/api/account/subscriptions/:id", async (req, res) => res.json({ subscription: await commerce.subscribe(currentUser(res).id, String(req.params.id), z.boolean().parse(req.body.active)) }));
   app.patch("/api/account/notifications/:id", async (req, res) => { await store.transaction((d) => { const n = d.notifications.find((n) => n.id === req.params.id && n.userId === currentUser(res).id); if (!n) throw new StoreError("বার্তা পাওয়া যায়নি", 404); n.read = true; }); res.json({ ok: true }); });

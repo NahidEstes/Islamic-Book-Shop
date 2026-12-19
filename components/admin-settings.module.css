@@ -1,0 +1,135 @@
+.panel {
+  max-width: 780px;
+}
+
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.list {
+  list-style: none;
+  margin: 20px 0;
+  padding: 0;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.handle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 44px;
+  padding: 0;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.handle:hover:not(:disabled),
+.item[data-dragging] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.item[data-dragging] .handle { cursor: grabbing; }
+.handle:disabled { opacity: .45; cursor: default; }
+
+.item[data-drop-edge]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 2px;
+  top: -2px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--green);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.item[data-drop-edge="after"]::before { top: auto; bottom: 0; }
+
+.move {
+  display: flex;
+  gap: 4px;
+}
+
+.move button {
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding-block: 8px;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.state {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.row > input.switch {
+  appearance: none;
+  display: grid;
+  place-items: center start;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid #6b8378;
+  border-radius: 24px;
+  background: #657970;
+  cursor: inherit;
+}
+
+.switch::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fffdf7;
+}
+
+.row > input.switch:checked {
+  justify-items: end;
+  background: #19805a;
+}
+
+.row > input.switch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.row > input.switch:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .item, .row { gap: 6px; }
+  .handle { width: 32px; }
+  .move button { width: 34px; }
+}

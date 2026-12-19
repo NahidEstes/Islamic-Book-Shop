@@ -10,7 +10,7 @@ import { BookCard } from "./book-card";
 import { Collections } from "./collections";
 import { CategoryIcon } from "./category-icon";
 import { HomeBlogArticles, HomeBookFinder, HomeBudget, HomeFaq, HomeGiftSets, HomeReaderReviews, HomeRecentBooks, HomeWeeklyBook } from "./home-discovery";
-import { defaultHomeSettings, type HomeSectionId } from "@/lib/home-settings";
+import { defaultHomeSettings, orderedHomeSections, type HomeSectionId, type HomeSettings } from "@/lib/home-settings";
 import { availableQuantity, salePrice } from "@/lib/availability";
 import { categories, categoryName } from "@/lib/catalog";
 import { suggestedBooks } from "@/lib/home-discovery";
@@ -37,14 +37,34 @@ function Suggestions() {
   const { books, category } = suggestedBooks(products, recentlyViewed);
   return <section className={`container ${styles.suggestions}`} id="suggested-books"><div className="section-heading"><div><span className="eyebrow">পাঠের পথ আরও এগিয়ে যাক</span><h2>{category ? "আপনার দেখা বিষয়ে আরও বই" : "নির্বাচিত আরও কিছু বই"}</h2></div><Link className="text-link" href={category ? `/books?category=${encodeURIComponent(category)}` : "/books?featured=true"}>সব দেখুন <ArrowRight size={16} /></Link></div><p className={styles.note}>{category ? `আপনি সম্প্রতি ${categoryName(category)} বিষয়ের বই দেখেছেন, তাই একই বিষয়ের আরও কিছু প্রাপ্য বই দেখাচ্ছি।` : "এখন আপনার দেখা বিষয়ের প্রস্তাব নেই। দোকানের নির্বাচিত প্রাপ্য বইগুলো দেখুন।"} দেখা বইয়ের ইতিহাস শুধু এই ব্রাউজারে থাকে।</p>{loading || !ready ? <p role="status">বই লোড হচ্ছে…</p> : books.length ? <div className="book-grid">{books.map((book) => <BookCard key={book.id} product={book} />)}</div> : <p>নতুন প্রাপ্য বই যুক্ত হলে এখানে দেখাবে।</p>}</section>;
 }
-function Landing() {
-  const { data } = useHomeData(), settings = data?.settings || defaultHomeSettings(), hero = settings.hero;
+function Landing({ initialSettings }: { initialSettings?: HomeSettings }) {
+  const { data } = useHomeData();
+  const settings = data?.settings || initialSettings || defaultHomeSettings();
+  const { hero } = settings;
+  const finderEnabled = settings.sections.some((section) => section.id === "finder" && section.enabled);
   const sections: Record<HomeSectionId, ReactNode> = {
     books: <Suspense><BookTabs /></Suspense>, guide: <section className="container shopping-guide"><div><BookOpen size={24} /><strong>বইটি আগে একটু পড়ুন</strong><p>অনুমোদিত প্রিভিউ থাকলে ভেতরের পাতা দেখে বেছে নিন।</p></div><div><ArrowRight size={24} /><strong>সহজে অর্ডার করুন</strong><p>অ্যাকাউন্ট ছাড়াও ডেলিভারির তথ্য দিয়ে অর্ডার করা যায়।</p></div><div><Sparkles size={24} /><strong>নিজের সংগ্রহ গড়ুন</strong><p>পছন্দের বইগুলো ইচ্ছের তালিকায় রেখে পরে খুঁজে নিন।</p></div></section>,
     finder: <HomeBookFinder />, budget: <HomeBudget />, weekly: <HomeWeeklyBook />, collections: <Collections home />,
     children: <section className="reading-banner container"><div className="reading-mark"><Sparkles size={27} /></div><div><span className="eyebrow">ছোটদের জন্য, ভালোবাসায় বাছাই করা</span><h2>ছোট্ট পাঠকের বড় হওয়ার সঙ্গী</h2><p>সহজ ভাষা আর সুন্দর গল্পে শুরু হোক বইয়ের সঙ্গে বন্ধুত্ব।</p></div><Link href="/books?category=children" className="button button-outline">শিশুদের বই দেখুন <ArrowUpRight size={18} /></Link><div className="banner-pattern" aria-hidden="true">✧</div></section>,
     gifts: <HomeGiftSets />, reviews: <HomeReaderReviews />, blog: <HomeBlogArticles />, recent: <HomeRecentBooks />, suggestions: <Suggestions />, faq: <HomeFaq />,
   };
-  return <><section className="hero"><Image className="hero-photo" src={hero.imageId ? `/api/home/media/${hero.imageId}` : "/images/bookshop-hero.png"} unoptimized={!!hero.imageId} alt={hero.imageAlt} fill priority sizes="100vw" quality={90} /><div className="hero-shade" /><div className="container hero-inner"><div className="hero-copy"><span className="hero-kicker"><i /> {hero.kicker}</span><h1>{hero.title}<br /><em>{hero.emphasis}</em></h1><p>{hero.description}</p><div className={styles.heroActions}><Link className="button hero-button" href="/books">বই দেখুন <ArrowRight size={21} /></Link><Link className={styles.finderLink} href={settings.sections.some((section) => section.id === "finder" && section.enabled) ? "#book-finder" : "/books"}>আমার জন্য বই খুঁজুন <BookOpen size={19} /></Link></div><div className="hero-footnote"><BookOpen size={15} /><span>আপনার পাঠের যাত্রা শুরু হোক এখানেই</span></div></div></div></section>{settings.sections.filter((section) => section.enabled).map((section) => <div key={section.id} className={styles.sectionWrapper} data-home-section={section.id}>{sections[section.id]}</div>)}</>;
+  return <>{orderedHomeSections(settings).filter(({ enabled }) => enabled).map(({ id }) => (
+    id === "hero" ? <section key={id} className="hero" data-home-section={id}>
+      <Image className="hero-photo" src={hero.imageId ? `/api/home/media/${hero.imageId}` : "/images/bookshop-hero.png"} unoptimized={!!hero.imageId} alt={hero.imageAlt} fill priority sizes="100vw" quality={90} />
+      <div className="hero-shade" />
+      <div className="container hero-inner"><div className="hero-copy">
+        <span className="hero-kicker"><i /> {hero.kicker}</span>
+        <h1>{hero.title}<br /><em>{hero.emphasis}</em></h1>
+        <p>{hero.description}</p>
+        <div className={styles.heroActions}>
+          <Link className="button hero-button" href="/books">বই দেখুন <ArrowRight size={21} /></Link>
+          <Link className={styles.finderLink} href={finderEnabled ? "#book-finder" : "/books"}>আমার জন্য বই খুঁজুন <BookOpen size={19} /></Link>
+        </div>
+        <div className="hero-footnote"><BookOpen size={15} /><span>আপনার পাঠের যাত্রা শুরু হোক এখানেই</span></div>
+      </div></div>
+    </section> : <div key={id} className={styles.sectionWrapper} data-home-section={id}>{sections[id]}</div>
+  ))}</>;
 }
-export function HomeLanding() { return <HomeDataProvider><Landing /></HomeDataProvider>; }
+export function HomeLanding({ initialSettings }: { initialSettings?: HomeSettings }) {
+  return <HomeDataProvider><Landing initialSettings={initialSettings} /></HomeDataProvider>;
+}

@@ -17,6 +17,7 @@ export const adminSections = [
   { slug: "staff", permission: "staff", label: "কর্মী ও অনুমতি" },
   { slug: "audit", permission: "audit", label: "পরিবর্তনের লগ" },
   { slug: "email-queue", permission: "notifications", label: "ইমেইল কিউ" },
+  { slug: "settings", permission: "storefront", label: "সেটিংস" },
 ] as const satisfies ReadonlyArray<{ slug: string; permission: Permission; label: string }>;
 
 export type AdminSection = typeof adminSections[number];

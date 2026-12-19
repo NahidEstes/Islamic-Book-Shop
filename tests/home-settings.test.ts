@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import request from "supertest";
 import sharp from "sharp";
 import { createApp } from "../server/app";
 import { FileStore } from "../server/store";
 import { HomeSettingsStore } from "../server/home-settings";
-import { defaultHomeSettings } from "../lib/home-settings";
+import { defaultHomeSettings, orderedHomeSections, type HomeSettings } from "../lib/home-settings";
 import { suggestedBooks } from "../lib/home-discovery";
 import { seedProducts } from "../lib/catalog";
 import { adminReturnTo, adminSectionForPath, adminSections } from "../lib/admin-routes";
@@ -25,11 +25,74 @@ test("homepage editor is protected, returns to its deep link, and preserves the 
   const { app } = await setup(t); await request(app).get("/api/admin/homepage").expect(401);
   await request(app).put("/api/admin/homepage").send(defaultHomeSettings()).expect(401);
   assert.equal(adminReturnTo("/admin/homepage"), "/admin/homepage"); assert.equal(adminSectionForPath("/admin/homepage")?.permission, "storefront");
+  assert.equal(adminReturnTo("/admin/settings"), "/admin/settings");
+  assert.equal(adminSectionForPath("/admin/settings")?.permission, "storefront");
+  await request(app).patch("/api/admin/homepage/visibility").send(defaultHomeSettings()).expect(401);
   assert.equal(adminSections[0].slug, "dashboard");
   assert.equal(rolePermissions.catalog.includes("storefront"), false); assert.equal(rolePermissions.manager.includes("storefront"), true);
   const owner = request(app); await owner.post("/api/admin/staff").auth(ownerKey, { type: "bearer" }).send({ name: "Catalog worker", email: "homepage-staff@example.test", password: "SafeCatalogPass123!", role: "catalog" }).expect(201);
   const catalog = request.agent(app); await catalog.post("/api/auth/login").send({ email: "homepage-staff@example.test", password: "SafeCatalogPass123!" }).expect(200);
   await catalog.get("/api/admin/homepage").expect(403); await catalog.put("/api/admin/homepage").send(defaultHomeSettings()).expect(403);
+  await catalog.patch("/api/admin/homepage/visibility").send(defaultHomeSettings()).expect(403);
+});
+
+test("visibility saves migrate older settings and preserve banner content, weekly book and section order", async (t) => {
+  const { app, filename } = await setup(t);
+  const { heroEnabled: _heroEnabled, heroPosition: _heroPosition, ...legacy } = defaultHomeSettings();
+  legacy.hero.title = "আগের ব্যানার";
+  legacy.weeklyBookId = "removed-book";
+  legacy.sections.reverse();
+  await mkdir(path.dirname(filename), { recursive: true });
+  await writeFile(filename, JSON.stringify({ settings: legacy, assets: [], audit: [] }));
+
+  const before = await request(app).get("/api/home/settings").expect(200);
+  assert.equal(before.body.settings.heroEnabled, true);
+  assert.equal(before.body.settings.heroPosition, 0);
+
+  const sections = legacy.sections.map((section) => ({ ...section, enabled: section.id !== "budget" })).reverse();
+  const input = { revision: legacy.revision, heroEnabled: false, sections };
+  const save = (body: unknown) => request(app).patch("/api/admin/homepage/visibility").auth(ownerKey, { type: "bearer" }).send(body as object);
+  await save({ ...input, sections: sections.slice(1) }).expect(400);
+  const { body } = await save(input).expect(200);
+  assert.deepEqual(body.settings, {
+    ...legacy,
+    revision: legacy.revision + 1,
+    heroEnabled: false,
+    heroPosition: 0,
+    sections: legacy.sections.map((section) => ({ ...section, enabled: section.id !== "budget" })),
+  });
+  await save(input).expect(409);
+  const publicSettings = await request(app).get("/api/home/settings").expect("Cache-Control", "no-store").expect(200);
+  assert.deepEqual(publicSettings.body, body);
+  const home = await request(app).get("/api/home").expect(200);
+  assert.deepEqual(home.body.settings, body.settings);
+
+  const restored = await save({ ...input, revision: body.settings.revision, heroEnabled: true, sections: legacy.sections }).expect(200);
+  assert.deepEqual(restored.body.settings, { ...legacy, revision: legacy.revision + 2, heroEnabled: true, heroPosition: 0 });
+});
+
+test("section order and visibility publish together, with the banner position retained by older editors", async (t) => {
+  const { app, filename } = await setup(t);
+  const settings = defaultHomeSettings();
+  const sections = [...settings.sections].reverse().map((section) => ({ ...section, enabled: section.id !== "budget" }));
+  const input = { revision: settings.revision, sections, heroPosition: 2, heroEnabled: true };
+  const saveLayout = (body: typeof input) => request(app).patch("/api/admin/homepage/visibility").auth(ownerKey, { type: "bearer" }).send(body);
+  await saveLayout({ ...input, heroPosition: sections.length + 1 }).expect(400);
+  const saved = await saveLayout(input).expect(200);
+  await saveLayout(input).expect(409);
+  const { body } = await request(app).get("/api/home/settings").expect(200);
+  const published: HomeSettings = body.settings;
+  assert.equal(published.revision, saved.body.settings.revision);
+  assert.deepEqual(published.sections, sections);
+  assert.equal(published.heroPosition, 2);
+  assert.deepEqual(orderedHomeSections(published).slice(0, 4).map(({ id }) => id), ["faq", "suggestions", "hero", "recent"]);
+  assert.deepEqual((await new HomeSettingsStore(filename).snapshot()).settings, published);
+
+  const { heroPosition: _heroPosition, ...olderEditorInput } = published;
+  olderEditorInput.hero.title = "নতুন ব্যানারের লেখা";
+  const edited = await request(app).put("/api/admin/homepage").auth(ownerKey, { type: "bearer" }).send(olderEditorInput).expect(200);
+  assert.equal(edited.body.settings.heroPosition, 2);
+  assert.deepEqual(edited.body.settings.sections, sections);
 });
 test("homepage changes persist, section order and visibility are exact, and stale saves cannot overwrite them", async (t) => {
   const { app, filename } = await setup(t); const input = defaultHomeSettings(); input.hero.title = "নতুন পাঠের আহ্বান"; input.weeklyBookId = "b002"; input.sections.reverse(); input.sections[0].enabled = false;

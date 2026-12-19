@@ -4,14 +4,37 @@ import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import sharp from "sharp";
 import { z } from "zod";
-import { defaultHomeSettings, homeSettingsSchema, type HomeImage, type HomeSettings } from "../lib/home-settings";
+import { defaultHomeSettings, homeHeroPositionSchema, homeSettingsSchema, homeVisibilitySchema, type HomeImage, type HomeSettings } from "../lib/home-settings";
 import { id, StoreError, type Store } from "./store";
 
 type State = { settings: HomeSettings; assets: HomeImage[]; audit: { actor: string; action: string; at: string }[] };
+const editorInputSchema = homeSettingsSchema.extend({
+  heroEnabled: z.boolean().optional(),
+  heroPosition: homeHeroPositionSchema.optional(),
+});
+
+function saveSettings(state: State, input: HomeSettings, actor: string) {
+  if (state.settings.revision !== input.revision) {
+    throw new StoreError("হোমপেজ ইতিমধ্যে বদলেছে। আবার লোড করুন / Reload before saving", 409);
+  }
+  state.settings = { ...input, revision: input.revision + 1 };
+  state.audit.push({ actor, action: "homepage.updated", at: new Date().toISOString() });
+  state.audit = state.audit.slice(-100);
+  return state.settings;
+}
+
 export class HomeSettingsStore {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(readonly filename: string) {}
-  private async read(): Promise<State> { try { const state = JSON.parse(await readFile(this.filename, "utf8")) as State; homeSettingsSchema.parse(state.settings); return state; } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { settings: defaultHomeSettings(), assets: [], audit: [] }; throw error; } }
+  private async read(): Promise<State> {
+    try {
+      const state = JSON.parse(await readFile(this.filename, "utf8")) as State;
+      return { ...state, settings: homeSettingsSchema.parse(state.settings) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { settings: defaultHomeSettings(), assets: [], audit: [] };
+      throw error;
+    }
+  }
   async snapshot() { await this.queue; return this.read(); }
   transaction<T>(work: (state: State) => T | Promise<T>): Promise<T> {
     const job = this.queue.then(async () => { const state = await this.read(); const result = await work(state); await mkdir(path.dirname(this.filename), { recursive: true }); await writeFile(`${this.filename}.tmp`, JSON.stringify(state, null, 2), { mode: 0o600 }); await rename(`${this.filename}.tmp`, this.filename); return result; });
@@ -20,14 +43,36 @@ export class HomeSettingsStore {
 }
 export function homeSettingsRouter(settings: HomeSettingsStore, shop: Store, allow: RequestHandler) {
   const router = Router(), root = path.resolve(path.dirname(settings.filename), "images");
+  router.get("/home/settings", async (_req, res) => {
+    const snapshot = await settings.snapshot();
+    res.set("Cache-Control", "no-store").json({ settings: snapshot.settings });
+  });
   router.get("/admin/homepage", allow, async (_req, res) => res.set("Cache-Control", "private, no-store").json(await settings.snapshot()));
+  router.patch("/admin/homepage/visibility", allow, async (req, res) => {
+    const input = homeVisibilitySchema.parse(req.body);
+    const visibility = new Map(input.sections.map(({ id, enabled }) => [id, enabled]));
+    const result = await settings.transaction((state) => saveSettings(state, {
+      ...state.settings,
+      revision: input.revision,
+      heroEnabled: input.heroEnabled,
+      heroPosition: input.heroPosition ?? state.settings.heroPosition,
+      // Older visibility forms omit the banner position and only update the switches.
+      sections: input.heroPosition === undefined
+        ? state.settings.sections.map(({ id }) => ({ id, enabled: visibility.get(id)! }))
+        : input.sections,
+    }, res.locals.actor));
+    res.json({ settings: result });
+  });
   router.put("/admin/homepage", allow, async (req, res) => {
-    const input = homeSettingsSchema.parse(req.body); const products = await shop.products();
+    const input = editorInputSchema.parse(req.body); const products = await shop.products();
     if (input.weeklyBookId && !products.some((book) => book.id === input.weeklyBookId)) throw new StoreError("সপ্তাহের বইটি পাওয়া যায়নি / Weekly book no longer exists", 400);
     const result = await settings.transaction((state) => {
-      if (state.settings.revision !== input.revision) throw new StoreError("হোমপেজ ইতিমধ্যে বদলেছে। আবার লোড করুন / Reload before saving", 409);
       if (input.hero.imageId && !state.assets.some((asset) => asset.id === input.hero.imageId)) throw new StoreError("ব্যানারের ছবিটি পাওয়া যায়নি / Banner image not found", 400);
-      state.settings = { ...input, revision: input.revision + 1 }; state.audit.push({ actor: res.locals.actor, action: "homepage.updated", at: new Date().toISOString() }); state.audit = state.audit.slice(-100); return state.settings;
+      return saveSettings(state, {
+        ...input,
+        heroEnabled: input.heroEnabled ?? state.settings.heroEnabled,
+        heroPosition: input.heroPosition ?? state.settings.heroPosition,
+      }, res.locals.actor);
     }); res.json({ settings: result });
   });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 3 } });

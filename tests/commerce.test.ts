@@ -36,6 +36,14 @@ test("accounts use HttpOnly hashed sessions, ignore role escalation, and enforce
   const own = await agent.post("/api/orders").send(orderInput).expect(201);
   const account = await agent.get("/api/account").expect(200); assert.deepEqual(account.body.orders.map((o: { id: string }) => o.id), [own.body.order.id]); assert.notEqual(account.body.orders[0].id, guest.body.order.id);
   const other = await register("other@example.test"); await other.agent.post(`/api/account/orders/${own.body.order.id}/reorder`).send({}).expect(404);
+  const trackingPath = `/api/account/orders/${own.body.order.id}`;
+  const tracked = await agent.get(trackingPath).expect("Cache-Control", "private, no-store").expect(200);
+  assert.equal(tracked.body.order.id, own.body.order.id);
+  assert.equal(tracked.body.order.status, own.body.order.status);
+  await request(app).get(trackingPath).expect(401);
+  await other.agent.get(trackingPath).expect(404);
+  await agent.get(`/api/account/orders/${guest.body.order.id}`).expect(404);
+  await request(app).post("/api/orders/lookup").send({ orderId: guest.body.order.id, phone: customer.phone }).expect(200);
   await agent.post("/api/auth/logout").send({}).expect(200); await agent.get("/api/account").expect(401);
   await other.agent.post("/api/auth/login").set("Origin", "https://untrusted.example").send({ email: other.user.email, password }).expect(403);
 });
